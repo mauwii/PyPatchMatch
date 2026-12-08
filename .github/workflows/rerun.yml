@@ -39,8 +39,8 @@ jobs:
           [ "$latest" = "$RUN" ] || exit 0
           for job in $(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" \
               --paginate --jq '.jobs[] | select(.conclusion == "cancelled") | .id'); do
-            if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' \
-                | grep -q 'was not acquired by Runner'; then
+            if grep -q 'was not acquired by Runner' \
+                <<<"$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"; then
               echo "job $job got no runner, rerunning run $RUN"
               gh run rerun "$RUN" --failed
               exit 0
