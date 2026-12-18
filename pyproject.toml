@@ -98,7 +98,6 @@ fallback_version = "0.0.0"
 # The wheels are Python-version independent (py3-none-<platform>), so each platform
 # is built and tested once; the CI workflow covers the newest Python version.
 build = "cp311-*"
-skip = "*-musllinux_*"
 # OpenCV is built once per job in before-all, only for the runner's native arch
 archs = ["native"]
 # uv installs the build and test environments, so that UV_EXCLUDE_NEWER of wheels.yml
