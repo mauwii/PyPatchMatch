@@ -35,7 +35,7 @@ repos:
         types: [python]
         pass_filenames: false
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0948b7db0bf782a0cf57e1f3ddf12a9a05ef6d40  # frozen: 0.13.12
+    rev: e32018497cb0b7ec9adbd7af761607d0d29ed4c0  # frozen: 0.13.14
     hooks:
       - id: uv-lock
   - repo: https://github.com/pre-commit/mirrors-clang-format
