@@ -43,4 +43,8 @@ The workflow files explain their steps in comments; this lists what they do not 
   macOS arm64 pool is starved: an ephemeral Tart VM per job on the maintainer's Mac.
   Unset, they run hosted. `ImageOS` is empty in the VM, which keeps its OpenCV caches
   apart. Fork PR workflows must keep needing approval for all external contributors.
+- `rerun.yml` only calls the reusable workflow of `mauwii/.github`, which pokerchipcase
+  and nix-config share; change the logic there, release a tag, and Dependabot moves the
+  pinned SHA. Its `rerun-superseded-pushes: true` relies on the one concurrency group
+  per commit of pushes: keep it so, or turn the input off.
 - The environment `pypi` deploys only from tags `v*`.
