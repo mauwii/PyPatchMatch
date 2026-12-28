@@ -248,6 +248,23 @@ def test_inpaint_little_known_area_is_not_black():
     assert fill.min() > 30, fill.min()
 
 
+def test_inpaint_many_small_holes():
+    """The peel stops searching the whole image for the first pixels of every hole.
+
+    5000 specks in an image of 2048 x 2048 pixels took 37 s instead of 2 s in 2.2.
+    """
+    image = gradient(512, 512)
+    mask = np.zeros(image.shape[:2], dtype=np.uint8)
+    mask[4::8, 4::8] = 1
+    source = image.copy()
+    source[mask == 1] = 255
+
+    result = patchmatch.inpaint(source, mask, patch_size=3)
+
+    np.testing.assert_array_equal(result[mask == 0], image[mask == 0])
+    assert np.abs(result.astype(int) - image)[mask == 1].max() < 20
+
+
 @pytest.mark.parametrize("regularity", [False, True], ids=["inpaint", "regularity"])
 @pytest.mark.parametrize("tall", [True, False], ids=["tall", "wide"])
 def test_inpaint_very_large_image(tall, regularity):
