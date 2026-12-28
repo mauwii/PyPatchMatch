@@ -518,7 +518,9 @@ MaskedImage Inpainting::_expectation_maximization(
         // detail of the best vote: with the plain mean the fill stayed smooth, and smooth
         // fills match smooth sources best. On coarser levels the mean lays out the structure.
         const bool split = keep_known && !best_only;
-        auto vote = cv::Mat(new_target.size(), CV_64FC(split ? kSplitChannels : 4), cv::Scalar::all(0));
+        // Only the holes read their votes where the known pixels are kept: the other rows took 72 bytes per pixel.
+        const cv::Range vote_rows = keep_known ? hole_rows(new_source) : cv::Range(0, new_target.size().height);
+        Votes vote(vote_rows, new_target.size().width, split ? kSplitChannels : 4);
 
         // Votes for best patch from NNF Source->Target (completeness) and Target->Source (coherence).
         const VoteSettings settings{upscaled, best_only, keep_known, vote_patch_size};

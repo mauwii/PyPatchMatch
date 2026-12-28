@@ -25,6 +25,10 @@ inline constexpr int kMostLineReach = 2;
 std::vector<cv::Mat> peel_labels(
     const std::vector<MaskedImage> &pyramid, int least, int most, std::vector<std::vector<int>> &reaches);
 
+// The rows from the first to the last hole, extended to even numbers as far as the image goes: an upscaled patch votes
+// for pairs of rows.
+cv::Range hole_rows(const MaskedImage &image);
+
 // The pixels whose patches of radius overlap a hole that reaches top, outside the holes that reach another level,
 // or an empty matrix. peeled and reach as in peel_labels.
 cv::Mat pixels_around(
