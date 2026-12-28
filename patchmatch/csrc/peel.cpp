@@ -37,9 +37,8 @@ namespace
             const NearestNeighborField *guide, int patch_size, int level)
             : m_source(source), m_target(target), m_holes(holes), m_reach(reach), m_guide(guide),
               m_patch_size(patch_size), m_level(level), m_size(source.size()), m_colors(source.image().clone()),
-              m_filled(m_size, CV_8U, cv::Scalar(0)), m_queued(m_size, CV_32S, cv::Scalar(0)),
-              m_confidence(m_size, CV_64F, cv::Scalar(0)), m_matches(m_size, CV_32SC2, cv::Scalar::all(-1)),
-              m_lines(m_size, CV_8U, cv::Scalar(0))
+              m_filled(m_size, CV_8U, cv::Scalar(0)), m_front(m_size), m_confidence(m_size, CV_64F, cv::Scalar(0)),
+              m_matches(m_size, CV_32SC2, cv::Scalar::all(-1)), m_lines(m_size, CV_8U, cv::Scalar(0))
         {
             double holes_count = 0;
             cv::minMaxLoc(holes, nullptr, &holes_count);
@@ -64,14 +63,10 @@ namespace
 
         PeelResult run()
         {
-            while (!m_front.empty())
+            while (const auto p = m_front.pop())
             {
-                const auto [priority, number, y, x] = m_front.top();
-                m_front.pop();
-                if (m_filled.at<unsigned char>(y, x) || number != m_queued.at<int>(y, x))
-                    continue; // queued again since then with another priority
-                _fill({x, y}, _choose({x, y}));
-                _update_priorities({x, y});
+                _fill(*p, _choose(*p));
+                _update_priorities(*p);
             }
 
             MaskedImage peeled = m_target.clone();
@@ -83,6 +78,41 @@ namespace
         }
 
     private:
+        // The unfilled pixels next to filled ones, the highest priority first and the oldest among equal ones. Not a
+        // list to scan, which took too long with many holes.
+        class Front
+        {
+        public:
+            explicit Front(cv::Size size) : m_numbers(size, CV_32S, cv::Scalar(0)) {}
+            bool was_pushed(int y, int x) const
+            {
+                return m_numbers.at<int>(y, x) != 0;
+            }
+            // Replaces an earlier entry of the pixel.
+            void push(int y, int x, double priority)
+            {
+                m_numbers.at<int>(y, x) = --m_number;
+                m_entries.emplace(priority, m_number, y, x);
+            }
+            std::optional<cv::Point> pop()
+            {
+                while (!m_entries.empty())
+                {
+                    const auto [priority, number, y, x] = m_entries.top();
+                    m_entries.pop();
+                    if (number == m_numbers.at<int>(y, x))
+                        return cv::Point(x, y);
+                }
+                return std::nullopt;
+            }
+
+        private:
+            // priority, number, y and x; the numbers descend, so that the oldest comes first
+            std::priority_queue<std::tuple<double, int, int, int>> m_entries;
+            cv::Mat m_numbers; // of the last entry of each pixel, 0 without one
+            int m_number = 0;
+        };
+
         struct Candidate
         {
             int y;
@@ -132,29 +162,22 @@ namespace
 
         void _enter_front(int y, int x)
         {
-            if (m_holes.at<int>(y, x) == 0 || m_filled.at<unsigned char>(y, x) || m_queued.at<int>(y, x) != 0)
+            if (m_holes.at<int>(y, x) == 0 || m_filled.at<unsigned char>(y, x) || m_front.was_pushed(y, x))
                 return;
             bool next_to_filled = false;
             for_window(m_size, y, x, 1, [this, &next_to_filled](int yy, int xx) {
                 next_to_filled = next_to_filled || m_filled.at<unsigned char>(yy, xx);
             });
             if (next_to_filled)
-                _enqueue(y, x);
-        }
-
-        // Queues a pixel of the front with its current priority, which replaces an earlier one.
-        void _enqueue(int y, int x)
-        {
-            m_queued.at<int>(y, x) = --m_number;
-            m_front.emplace(_priority({x, y}), m_number, y, x);
+                m_front.push(y, x, _priority({x, y}));
         }
 
         // Filling p changes the priorities of the front only within its confidence window and the isophotes around it.
         void _update_priorities(cv::Point p)
         {
             for_window(m_size, p.y, p.x, std::max(m_patch_size, 2), [this](int y, int x) {
-                if (m_queued.at<int>(y, x) != 0 && !m_filled.at<unsigned char>(y, x))
-                    _enqueue(y, x);
+                if (m_front.was_pushed(y, x) && !m_filled.at<unsigned char>(y, x))
+                    m_front.push(y, x, _priority({x, y}));
             });
         }
 
@@ -296,9 +319,9 @@ namespace
             });
             filled = std::max(filled, 1);
             Fits &fits = m_fits[static_cast<std::size_t>(m_holes.at<int>(p.y, p.x))];
-            const bool poor = m_candidates.empty() || m_fitted < kWarmUp || fits.count < kHoleWarmUp ||
-                              static_cast<double>(m_best) / filled > kPoorFit * fits.mean;
-            if (poor && m_visited < kMostSources)
+            if (const bool poor = m_candidates.empty() || m_fitted < kWarmUp || fits.count < kHoleWarmUp ||
+                                  static_cast<double>(m_best) / filled > kPoorFit * fits.mean;
+                poor && m_visited < kMostSources)
             {
                 m_visited += _sources().area();
                 _search(p, _sources());
@@ -534,14 +557,10 @@ namespace
         cv::Size m_size;
         cv::Mat m_colors;
         cv::Mat m_filled;
-        cv::Mat m_queued; // the number of the last entry of a pixel in the front, 0 without one
+        Front m_front;
         cv::Mat m_confidence;
         cv::Mat m_matches;
         cv::Mat m_lines;
-        // The unfilled pixels next to filled ones: priority, number, y and x, the highest priority first and the oldest
-        // among equal ones, as the numbers descend. Not a list to scan, which took too long with many holes.
-        std::priority_queue<std::tuple<double, int, int, int>> m_front;
-        int m_number = 0;
         std::vector<Candidate> m_candidates;
         std::int64_t m_best = kNone;
         // The fits chosen so far per hole, by its label.
