@@ -453,6 +453,16 @@ def test_canonize_mask_array(mask):
     assert result.flags.c_contiguous
 
 
+def test_palette_mask_uses_its_colors(hole_mask):
+    """The indices of a palette image marked everything but the hole: white was 0."""
+    mask = Image.fromarray(hole_mask * 255).convert("RGB").quantize(2)
+    assert np.asarray(mask)[HOLE].max() == 0
+
+    holes = patch_match._canonize_mask_array(mask)[..., 0] != 0
+
+    np.testing.assert_array_equal(holes, hole_mask != 0)
+
+
 @pytest.mark.parametrize(
     "mask",
     [
