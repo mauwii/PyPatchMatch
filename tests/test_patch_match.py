@@ -76,7 +76,8 @@ def assert_filled(result: np.ndarray, source: np.ndarray) -> None:
     known[HOLE] = False
     np.testing.assert_array_equal(result[known], source[known])
 
-    # a hole that is not filled stays black, see _initialize_pyramid
+    # the coarsest level starts with these colors, so only the tests of the textures and
+    # patterns notice a fill that stays flat
     ring = np.zeros_like(known)
     ring[AROUND_HOLE] = True
     ring[HOLE] = False
@@ -231,6 +232,37 @@ def test_inpaint_continues_a_repeating_pattern():
 
     error = np.abs(result.astype(int) - image)[mask == 1].mean()
     assert error < 5, error
+
+
+def test_inpaint_little_known_area_is_not_black():
+    """No patch of the default size fits into a strip of 16 pixels.
+
+    Without a source on any level, 17 % of the fill stayed black.
+    """
+    image = gradient(64, 64) + 50
+    mask = np.ones(image.shape[:2], dtype=np.uint8)
+    mask[:, -16:] = 0
+
+    fill = patchmatch.inpaint(image, mask)[mask == 1]
+
+    assert fill.min() > 30, fill.min()
+
+
+def test_inpaint_many_small_holes():
+    """The peel stops searching the whole image for the first pixels of every hole.
+
+    5000 specks in an image of 2048 x 2048 pixels took 37 s instead of 2 s in 2.2.
+    """
+    image = gradient(512, 512)
+    mask = np.zeros(image.shape[:2], dtype=np.uint8)
+    mask[4::8, 4::8] = 1
+    source = image.copy()
+    source[mask == 1] = 255
+
+    result = patchmatch.inpaint(source, mask, patch_size=3)
+
+    np.testing.assert_array_equal(result[mask == 0], image[mask == 0])
+    assert np.abs(result.astype(int) - image)[mask == 1].max() < 20
 
 
 @pytest.mark.parametrize("regularity", [False, True], ids=["inpaint", "regularity"])
@@ -451,6 +483,16 @@ def test_canonize_mask_array(mask):
     assert result.shape == (10, 10, 1)
     assert result.dtype == np.uint8
     assert result.flags.c_contiguous
+
+
+def test_palette_mask_uses_its_colors(hole_mask):
+    """The indices of a palette image marked everything but the hole: white was 0."""
+    mask = Image.fromarray(hole_mask * 255).convert("RGB").quantize(2)
+    assert np.asarray(mask)[HOLE].max() == 0
+
+    holes = patch_match._canonize_mask_array(mask)[..., 0] != 0
+
+    np.testing.assert_array_equal(holes, hole_mask != 0)
 
 
 @pytest.mark.parametrize(

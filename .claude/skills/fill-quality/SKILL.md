@@ -5,6 +5,9 @@ description: Compare the fills of the inpainting with those of the library of ma
 
 # Fill quality
 
+[rejected.md](rejected.md) lists the alternatives that were measured and rejected; read
+it before changing the algorithm, and add what you reject.
+
 Fill quality (`scripts/evaluate_inpainting.py`, its docstring explains the cases and the
 columns):
 

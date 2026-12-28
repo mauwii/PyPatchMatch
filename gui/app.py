@@ -360,8 +360,8 @@ class App:
         path = filedialog.askopenfilename()
         if not path:
             return
-        self.path = Path(path)
         self.image = Image.open(path).convert("RGB")
+        self.path = Path(path)  # after open, which fails for other files
         self.result = None
         self.layout()
         self.masks = {name: Image.new("L", self.image.size) for name in MASKS}

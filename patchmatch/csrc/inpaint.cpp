@@ -154,6 +154,22 @@ namespace
         }
     }
 
+    // Gives a color channel of the holes of target the values around those of source.
+    void fill_smoothly(MaskedImage &target, const MaskedImage &source, int c)
+    {
+        const auto size = source.size();
+        cv::Mat values(size, CV_64F, cv::Scalar(-1));
+        for (int y = 0; y < size.height; ++y)
+            for (int x = 0; x < size.width; ++x)
+                if (is_known(source, y, x))
+                    values.at<double>(y, x) = source.get_image(y, x)[c];
+        pull_push(values);
+        for (int y = 0; y < size.height; ++y)
+            for (int x = 0; x < size.width; ++x)
+                if (is_hole(source, y, x))
+                    target.get_mutable_image(y, x)[c] = cv::saturate_cast<unsigned char>(values.at<double>(y, x));
+    }
+
     // The texture of the next level: the means of the 2x2 blocks.
     cv::Mat halve(const cv::Mat &values, cv::Size size)
     {
@@ -379,6 +395,9 @@ MaskedImage Inpainting::_run_levels(bool verbose)
         if (coarsest)
         {
             target = source.clone();
+            // Not black: where the known area is hardly larger than a patch, no level finds a source, and it stayed.
+            for (int c = 0; c < 3; ++c)
+                fill_smoothly(target, source, c);
             target.clear_mask();
         }
         PeelResult peeled;
@@ -518,7 +537,9 @@ MaskedImage Inpainting::_expectation_maximization(
         // detail of the best vote: with the plain mean the fill stayed smooth, and smooth
         // fills match smooth sources best. On coarser levels the mean lays out the structure.
         const bool split = keep_known && !best_only;
-        auto vote = cv::Mat(new_target.size(), CV_64FC(split ? kSplitChannels : 4), cv::Scalar::all(0));
+        // Only the holes read their votes where the known pixels are kept: the other rows took 72 bytes per pixel.
+        const cv::Range vote_rows = keep_known ? hole_rows(new_source) : cv::Range(0, new_target.size().height);
+        Votes vote(vote_rows, new_target.size().width, split ? kSplitChannels : 4);
 
         // Votes for best patch from NNF Source->Target (completeness) and Target->Source (coherence).
         const VoteSettings settings{upscaled, best_only, keep_known, vote_patch_size};

@@ -20,8 +20,7 @@ uv sync --reinstall-package pypatchmatch             # back to the normal librar
 - The Python tests are the C++ tests: there is no C++ test framework, the coverage of
   the native code is measured while they run.
 - The build uses `-Og` with atomic counters (a test inpaints in several threads at once);
-  the run takes about 90 s locally. `-O0` reports one more line (the masked branch of
-  `MaskedImage::upsample`, which `-Og` merges) but triples the time. The distance loop
+  the run takes about 90 s locally, with `-O0` three times as long. The distance loop
   runs more than 2**32 times, which gcovr rejects as a gcov bug without
   `--gcov-suspicious-hits-threshold 0`.
 - On macOS add `--gcov-executable "xcrun llvm-cov gcov"`. Clang's counts are not
@@ -37,10 +36,8 @@ uv sync --reinstall-package pypatchmatch             # back to the normal librar
   in them that can never be taken and remove those (#106), before adding tests.
 - Missed on purpose: the `catch (...)` blocks of `guarded()` and `set_last_error()`, the
   clamps at the end of `scale_sum` and for targets outside the image in
-  `RegularityGuidedPatchDistanceMetricV2`, `operator()` of `PatchSSDDistanceMetric`
-  (C++ API; the field measures its sums directly), and the masked branch of
-  `MaskedImage::upsample` (only called on targets, which have no holes). GCC also
-  reports the closing braces of the functions that return a `MaskedImage`, where it
-  puts the cleanup for exceptions.
+  `RegularityGuidedPatchDistanceMetricV2`, and `operator()` of `PatchSSDDistanceMetric`
+  (C++ API; the field measures its sums directly). GCC also reports the closing braces of
+  the functions that return a `MaskedImage`, where it puts the cleanup for exceptions.
 - GCC 13 (the CI job, x86-64, `-Og`): 98.0 % of the lines, 95.4 % of the branches. The
   gates are these values rounded down to 5 % with at least two points of margin.

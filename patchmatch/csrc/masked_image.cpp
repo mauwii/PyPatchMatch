@@ -72,16 +72,22 @@ void MaskedImage::compute_hole_sums() const
 
 bool MaskedImage::contains_mask(int y, int x, int patch_size) const
 {
+    // In 64 bits: patch_size may be close to the largest int.
+    const std::int64_t radius = patch_size;
+    return has_hole(y - radius, x - radius, y + radius, x + radius);
+}
+
+bool MaskedImage::has_hole(std::int64_t y0, std::int64_t x0, std::int64_t y1, std::int64_t x1) const
+{
     compute_hole_sums();
     const auto size = this->size();
-    // In 64 bits: patch_size may be close to the largest int.
     const auto clip = [](std::int64_t value, int limit) {
         return static_cast<int>(std::clamp<std::int64_t>(value, 0, limit));
     };
-    const int top = clip(std::int64_t{y} - patch_size, size.height);
-    const int bottom = clip(std::int64_t{y} + patch_size + 1, size.height);
-    const int left = clip(std::int64_t{x} - patch_size, size.width);
-    const int right = clip(std::int64_t{x} + patch_size + 1, size.width);
+    const int top = clip(y0, size.height);
+    const int bottom = clip(y1 + 1, size.height);
+    const int left = clip(x0, size.width);
+    const int right = clip(x1 + 1, size.width);
     const auto sum = [this](int yy, int xx) { return m_hole_sums.at<int>(yy, xx); };
     return sum(bottom, right) - sum(top, right) - sum(bottom, left) + sum(top, left) > 0;
 }
@@ -122,12 +128,11 @@ MaskedImage MaskedImage::downsample() const
     return ret;
 }
 
-MaskedImage MaskedImage::upsample(int new_w, int new_h) const
+MaskedImage MaskedImage::upsample(int new_w, int new_h, const cv::Mat &new_global_mask) const
 {
     const auto size = this->size();
     auto ret = MaskedImage(new_w, new_h);
-    if (m_has_global_mask)
-        ret.init_global_mask_mat();
+    ret.set_global_mask_mat(new_global_mask);
     for (int y = 0; y < new_h; ++y)
     {
         for (int x = 0; x < new_w; ++x)
@@ -135,33 +140,13 @@ MaskedImage MaskedImage::upsample(int new_w, int new_h) const
             // In 64 bits: the products overflow an int from 65,537 pixels on.
             const auto yy = static_cast<int>(std::int64_t{y} * size.height / new_h);
             const auto xx = static_cast<int>(std::int64_t{x} * size.width / new_w);
-
-            if (is_globally_masked(yy, xx))
-            {
-                ret.set_global_mask(y, x, true);
-                ret.set_mask(y, x, true);
-                continue;
-            }
-            if (m_has_global_mask)
-                ret.set_global_mask(y, x, false);
-            if (is_masked(yy, xx))
-            {
-                ret.set_mask(y, x, true);
-                continue;
-            }
-
-            std::copy_n(get_image(yy, xx), 3, ret.get_mutable_image(y, x));
-            ret.set_mask(y, x, false);
+            const bool masked = is_globally_masked(yy, xx) || is_masked(yy, xx);
+            ret.set_mask(y, x, masked);
+            if (!masked)
+                std::copy_n(get_image(yy, xx), 3, ret.get_mutable_image(y, x));
         }
     }
 
-    return ret;
-}
-
-MaskedImage MaskedImage::upsample(int new_w, int new_h, const cv::Mat &new_global_mask) const
-{
-    auto ret = upsample(new_w, new_h);
-    ret.set_global_mask_mat(new_global_mask);
     return ret;
 }
 

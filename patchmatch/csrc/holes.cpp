@@ -117,6 +117,19 @@ std::vector<cv::Mat> peel_labels(
     return peel;
 }
 
+cv::Range hole_rows(const MaskedImage &image)
+{
+    const auto size = image.size();
+    const auto has_hole = [&image, &size](int y) { return image.has_hole(y, 0, y, size.width - 1); };
+    int first = 0;
+    int last = size.height;
+    while (first < last && !has_hole(first))
+        ++first;
+    while (last > first && !has_hole(last - 1))
+        --last;
+    return {first / 2 * 2, std::min((last + 1) / 2 * 2, size.height)};
+}
+
 cv::Mat pixels_around(
     const MaskedImage &image, const cv::Mat &peeled, const std::vector<int> &reach, int top, int radius)
 {

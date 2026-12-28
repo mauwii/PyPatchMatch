@@ -142,43 +142,6 @@ void PM_free_pymat(PM_mat_t pymat)
     std::default_delete<unsigned char[]>()(static_cast<unsigned char *>(pymat.data_ptr));
 }
 
-PM_mat_t PM_inpaint(PM_mat_t source_py, PM_mat_t mask_py, int patch_size)
-{
-    return guarded([source_py, mask_py, patch_size] {
-        return inpaint(source_py, mask_py, nullptr, PatchSSDDistanceMetric(patch_size), random_seed().load());
-    });
-}
-
-PM_mat_t PM_inpaint_regularity(
-    PM_mat_t source_py, PM_mat_t mask_py, PM_mat_t ijmap_py, int patch_size, float guide_weight)
-{
-    return guarded([source_py, mask_py, ijmap_py, patch_size, guide_weight] {
-        return inpaint(
-            source_py, mask_py, nullptr,
-            RegularityGuidedPatchDistanceMetricV2(patch_size, _py_to_cv2(ijmap_py), guide_weight),
-            random_seed().load());
-    });
-}
-
-PM_mat_t PM_inpaint2(PM_mat_t source_py, PM_mat_t mask_py, PM_mat_t global_mask_py, int patch_size)
-{
-    return guarded([source_py, mask_py, global_mask_py, patch_size] {
-        return inpaint(source_py, mask_py, &global_mask_py, PatchSSDDistanceMetric(patch_size), random_seed().load());
-    });
-}
-
-PM_mat_t PM_inpaint2_regularity(
-    PM_mat_t source_py, PM_mat_t mask_py, PM_mat_t global_mask_py, PM_mat_t ijmap_py, int patch_size,
-    float guide_weight)
-{
-    return guarded([source_py, mask_py, global_mask_py, ijmap_py, patch_size, guide_weight] {
-        return inpaint(
-            source_py, mask_py, &global_mask_py,
-            RegularityGuidedPatchDistanceMetricV2(patch_size, _py_to_cv2(ijmap_py), guide_weight),
-            random_seed().load());
-    });
-}
-
 PM_mat_t PM_inpaint_seeded(
     PM_mat_t source_py, PM_mat_t mask_py, const PM_mat_t *global_mask_py, const PM_mat_t *ijmap_py, int patch_size,
     float guide_weight, unsigned int seed)
@@ -190,4 +153,25 @@ PM_mat_t PM_inpaint_seeded(
                 RegularityGuidedPatchDistanceMetricV2(patch_size, _py_to_cv2(*ijmap_py), guide_weight), seed);
         return inpaint(source_py, mask_py, global_mask_py, PatchSSDDistanceMetric(patch_size), seed);
     });
+}
+
+PM_mat_t PM_inpaint(PM_mat_t image, PM_mat_t mask, int patch_size)
+{
+    return PM_inpaint_seeded(image, mask, nullptr, nullptr, patch_size, 0, random_seed().load());
+}
+
+PM_mat_t PM_inpaint_regularity(PM_mat_t image, PM_mat_t mask, PM_mat_t ijmap, int patch_size, float guide_weight)
+{
+    return PM_inpaint_seeded(image, mask, nullptr, &ijmap, patch_size, guide_weight, random_seed().load());
+}
+
+PM_mat_t PM_inpaint2(PM_mat_t image, PM_mat_t mask, PM_mat_t global_mask, int patch_size)
+{
+    return PM_inpaint_seeded(image, mask, &global_mask, nullptr, patch_size, 0, random_seed().load());
+}
+
+PM_mat_t PM_inpaint2_regularity(
+    PM_mat_t image, PM_mat_t mask, PM_mat_t global_mask, PM_mat_t ijmap, int patch_size, float guide_weight)
+{
+    return PM_inpaint_seeded(image, mask, &global_mask, &ijmap, patch_size, guide_weight, random_seed().load());
 }

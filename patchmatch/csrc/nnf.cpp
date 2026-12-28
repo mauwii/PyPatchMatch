@@ -192,6 +192,12 @@ namespace
             return PatchDistanceMetric::kDistanceScale;
         return res;
     }
+
+    int patch_distance(const MaskedImage &source, Position s, const MaskedImage &target, Position t, int patch_size)
+    {
+        const std::int64_t sum = patch_sum(source, s, target, t, patch_size, PatchDistanceMetric::kDistanceScale);
+        return sum < 0 ? PatchDistanceMetric::kDistanceScale : scale_sum(sum, patch_size);
+    }
 } // namespace
 
 void NearestNeighborField::seed_random(unsigned int seed)
@@ -478,23 +484,10 @@ void NearestNeighborField::_random_search(int y, int x, Draw &draw)
     }
 }
 
-namespace
-{
-    // Returns kDistanceScale once the result is certain to reach bound, never for bound kDistanceScale.
-    int distance_masked_images(
-        const MaskedImage &source, Position source_center, const MaskedImage &target, Position target_center,
-        int patch_size, int bound)
-    {
-        const std::int64_t sum = patch_sum(source, source_center, target, target_center, patch_size, bound);
-        return sum < 0 ? PatchDistanceMetric::kDistanceScale : scale_sum(sum, patch_size);
-    }
-} // namespace
-
 int PatchSSDDistanceMetric::operator()(
     const MaskedImage &source, int source_y, int source_x, const MaskedImage &target, int target_y, int target_x) const
 {
-    return distance_masked_images(
-        source, {source_y, source_x}, target, {target_y, target_x}, patch_size(), PatchDistanceMetric::kDistanceScale);
+    return patch_distance(source, {source_y, source_x}, target, {target_y, target_x}, patch_size());
 }
 
 int RegularityGuidedPatchDistanceMetricV2::operator()(
@@ -534,8 +527,7 @@ int RegularityGuidedPatchDistanceMetricV2::operator()(
         score1 *= PatchDistanceMetric::kDistanceScale;
     }
 
-    double score2 = distance_masked_images(
-        source, {source_y, source_x}, target, {target_y, target_x}, patch_size(), PatchDistanceMetric::kDistanceScale);
+    double score2 = patch_distance(source, {source_y, source_x}, target, {target_y, target_x}, patch_size());
     double score = (score1 * m_weight + score2) / (1 + m_weight);
     // The distance indexes the similarity table in Inpainting, so keep it in range.
     if (!(score > 0))

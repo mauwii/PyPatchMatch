@@ -119,7 +119,8 @@ def inpaint(
 
     Returns:
         The repaired image, with the same shape as ``image``. Only the holes are
-        filled; all other pixels keep their values from ``image``.
+        filled; all other pixels keep their values from ``image``. Without any known
+        pixel, the holes turn black.
     """
     lib = _get_lib()
     patch_size = _check_patch_size(patch_size)
@@ -307,6 +308,8 @@ def _canonize_image_array(image: ImageLike) -> np.ndarray:
 
 
 def _canonize_mask_array(mask: ImageLike) -> np.ndarray:
+    if isinstance(mask, Image.Image) and mask.mode == "P":
+        mask = mask.convert("L")  # the array has palette indices, and white may be 0
     mask = np.asarray(mask)
     if mask.dtype == np.bool_:  # e.g. boolean arrays or PIL images in mode "1"
         mask = mask.astype(np.uint8)

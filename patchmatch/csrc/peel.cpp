@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <limits>
 #include <optional>
+#include <queue>
+#include <tuple>
 #include <utility>
 
 #include "parallel.h"
@@ -35,9 +37,8 @@ namespace
             const NearestNeighborField *guide, int patch_size, int level)
             : m_source(source), m_target(target), m_holes(holes), m_reach(reach), m_guide(guide),
               m_patch_size(patch_size), m_level(level), m_size(source.size()), m_colors(source.image().clone()),
-              m_filled(m_size, CV_8U, cv::Scalar(0)), m_front_mask(m_size, CV_8U, cv::Scalar(0)),
-              m_confidence(m_size, CV_64F, cv::Scalar(0)), m_matches(m_size, CV_32SC2, cv::Scalar::all(-1)),
-              m_lines(m_size, CV_8U, cv::Scalar(0))
+              m_filled(m_size, CV_8U, cv::Scalar(0)), m_front(m_size), m_confidence(m_size, CV_64F, cv::Scalar(0)),
+              m_matches(m_size, CV_32SC2, cv::Scalar::all(-1)), m_lines(m_size, CV_8U, cv::Scalar(0))
         {
             double holes_count = 0;
             cv::minMaxLoc(holes, nullptr, &holes_count);
@@ -62,18 +63,10 @@ namespace
 
         PeelResult run()
         {
-            while (!m_front.empty())
+            while (const auto p = m_front.pop())
             {
-                // the first of the highest
-                const auto next = static_cast<std::size_t>(
-                    std::max_element(m_priorities.begin(), m_priorities.end()) - m_priorities.begin());
-                const cv::Point p = m_front[next];
-                m_front[next] = m_front.back();
-                m_front.pop_back();
-                m_priorities[next] = m_priorities.back();
-                m_priorities.pop_back();
-                _fill(p, _choose(p));
-                _update_priorities(p);
+                _fill(*p, _choose(*p));
+                _update_priorities(*p);
             }
 
             MaskedImage peeled = m_target.clone();
@@ -85,6 +78,41 @@ namespace
         }
 
     private:
+        // The unfilled pixels next to filled ones, the highest priority first and the oldest among equal ones. Not a
+        // list to scan, which took too long with many holes.
+        class Front
+        {
+        public:
+            explicit Front(cv::Size size) : m_numbers(size, CV_32S, cv::Scalar(0)) {}
+            bool was_pushed(int y, int x) const
+            {
+                return m_numbers.at<int>(y, x) != 0;
+            }
+            // Replaces an earlier entry of the pixel.
+            void push(int y, int x, double priority)
+            {
+                m_numbers.at<int>(y, x) = --m_number;
+                m_entries.emplace(priority, m_number, y, x);
+            }
+            std::optional<cv::Point> pop()
+            {
+                while (!m_entries.empty())
+                {
+                    const auto [priority, number, y, x] = m_entries.top();
+                    m_entries.pop();
+                    if (number == m_numbers.at<int>(y, x))
+                        return cv::Point(x, y);
+                }
+                return std::nullopt;
+            }
+
+        private:
+            // priority, number, y and x; the numbers descend, so that the oldest comes first
+            std::priority_queue<std::tuple<double, int, int, int>> m_entries;
+            cv::Mat m_numbers; // of the last entry of each pixel, 0 without one
+            int m_number = 0;
+        };
+
         struct Candidate
         {
             int y;
@@ -112,6 +140,10 @@ namespace
         static constexpr int kWarmUp = 8;
         static constexpr int kHoleWarmUp = 2;
         static constexpr double kFitMemory = 0.9;
+        // The sources that the searches of all of them visit on a level at most, six times those of the 59 scratches
+        // and specks of camera; then the searches stay nearby. Without a limit, 5000 specks in 2048x2048 pixels took
+        // 37 s. The front starts with the strongest lines, which need these searches most.
+        static constexpr std::int64_t kMostSources = std::int64_t{1} << 28;
         // Where the coarser fill is the first of a hole and this much flatter than the filled pixels around the pixel,
         // it lost a line, and the near ties closest to it ended or bent the line: only sources about as varied as the
         // best fit's count there.
@@ -130,28 +162,23 @@ namespace
 
         void _enter_front(int y, int x)
         {
-            if (m_holes.at<int>(y, x) == 0 || m_filled.at<unsigned char>(y, x) || m_front_mask.at<unsigned char>(y, x))
+            if (m_holes.at<int>(y, x) == 0 || m_filled.at<unsigned char>(y, x) || m_front.was_pushed(y, x))
                 return;
             bool next_to_filled = false;
             for_window(m_size, y, x, 1, [this, &next_to_filled](int yy, int xx) {
                 next_to_filled = next_to_filled || m_filled.at<unsigned char>(yy, xx);
             });
-            if (!next_to_filled)
-                return;
-            m_front_mask.at<unsigned char>(y, x) = 1;
-            m_front.emplace_back(x, y);
-            m_priorities.push_back(_priority({x, y}));
+            if (next_to_filled)
+                m_front.push(y, x, _priority({x, y}));
         }
 
         // Filling p changes the priorities of the front only within its confidence window and the isophotes around it.
         void _update_priorities(cv::Point p)
         {
-            const int reach = std::max(m_patch_size, 2);
-            for (std::size_t i = 0; i < m_front.size(); ++i)
-            {
-                if (std::abs(m_front[i].y - p.y) <= reach && std::abs(m_front[i].x - p.x) <= reach)
-                    m_priorities[i] = _priority(m_front[i]);
-            }
+            for_window(m_size, p.y, p.x, std::max(m_patch_size, 2), [this](int y, int x) {
+                if (m_front.was_pushed(y, x) && !m_filled.at<unsigned char>(y, x))
+                    m_front.push(y, x, _priority({x, y}));
+            });
         }
 
         double _luminance(int y, int x) const
@@ -292,10 +319,14 @@ namespace
             });
             filled = std::max(filled, 1);
             Fits &fits = m_fits[static_cast<std::size_t>(m_holes.at<int>(p.y, p.x))];
-            if (m_candidates.empty() || m_fitted < kWarmUp || fits.count < kHoleWarmUp ||
-                static_cast<double>(m_best) / filled > kPoorFit * fits.mean)
+            if (const bool poor = m_candidates.empty() || m_fitted < kWarmUp || fits.count < kHoleWarmUp ||
+                                  static_cast<double>(m_best) / filled > kPoorFit * fits.mean;
+                poor && m_visited < kMostSources)
+            {
+                m_visited += _sources().area();
                 _search(p, _sources());
-            else if (_first_fill(p) && _variance(*_best_fit()) < kFlatFit * _variance_around(p, Role::kFit))
+            }
+            else if (poor || (_first_fill(p) && _variance(*_best_fit()) < kFlatFit * _variance_around(p, Role::kFit)))
             {
                 constexpr int side = 2 * kLineSearchRadius + 1;
                 _search(p, _sources() & cv::Rect(p.x - kLineSearchRadius, p.y - kLineSearchRadius, side, side));
@@ -526,12 +557,10 @@ namespace
         cv::Size m_size;
         cv::Mat m_colors;
         cv::Mat m_filled;
-        cv::Mat m_front_mask;
+        Front m_front;
         cv::Mat m_confidence;
         cv::Mat m_matches;
         cv::Mat m_lines;
-        std::vector<cv::Point> m_front;
-        std::vector<double> m_priorities; // of the front, in its order
         std::vector<Candidate> m_candidates;
         std::int64_t m_best = kNone;
         // The fits chosen so far per hole, by its label.
@@ -542,6 +571,7 @@ namespace
         };
         std::vector<Fits> m_fits;
         int m_fitted = 0;
+        std::int64_t m_visited = 0; // by the searches of all sources
     };
 } // namespace
 

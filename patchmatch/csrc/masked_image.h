@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cassert>
+#include <cstdint>
 #include <opencv2/core.hpp>
 
 class MaskedImage
@@ -134,8 +135,9 @@ public:
     }
 
     bool contains_mask(int y, int x, int patch_size) const;
+    // Whether the rectangle from (y0, x0) to (y1, x1), clipped to the image, contains a hole.
+    bool has_hole(std::int64_t y0, std::int64_t x0, std::int64_t y1, std::int64_t x1) const;
     MaskedImage downsample() const;
-    MaskedImage upsample(int new_w, int new_h) const;
     MaskedImage upsample(int new_w, int new_h, const cv::Mat &new_global_mask) const;
     // The caches that the distances and contains_mask compute on first use; a parallel loop needs them computed.
     void compute_features() const;
