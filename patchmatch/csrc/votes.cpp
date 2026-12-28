@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <optional>
 #include <utility>
 
 #include "parallel.h"
@@ -87,50 +86,6 @@ namespace
         target_ptr[3] = weight;
     }
 
-    // Counts the holes of an image in rectangles, from the number of holes above and left of each pixel.
-    class HoleCounter
-    {
-    public:
-        explicit HoleCounter(const MaskedImage &image)
-            : m_size(image.size()), m_sums(static_cast<std::size_t>(m_size.height + 1) * (m_size.width + 1), 0)
-        {
-            for (int y = 0; y < m_size.height; ++y)
-            {
-                for (int x = 0; x < m_size.width; ++x)
-                {
-                    const std::int64_t hole = image.is_masked(y, x) ? 1 : 0;
-                    sum(y + 1, x + 1) = hole + sum(y, x + 1) + sum(y + 1, x) - sum(y, x);
-                }
-            }
-        }
-
-        // Whether the rectangle from (y0, x0) to (y1, x1), clipped to the image, contains a hole.
-        bool any(std::int64_t y0, std::int64_t x0, std::int64_t y1, std::int64_t x1) const
-        {
-            const auto clip = [](std::int64_t value, int size) {
-                return static_cast<int>(std::clamp<std::int64_t>(value, 0, size));
-            };
-            const int top = clip(y0, m_size.height);
-            const int bottom = clip(y1 + 1, m_size.height);
-            const int left = clip(x0, m_size.width);
-            const int right = clip(x1 + 1, m_size.width);
-            return sum(bottom, right) - sum(top, right) - sum(bottom, left) + sum(top, left) > 0;
-        }
-
-    private:
-        std::int64_t &sum(int y, int x)
-        {
-            return m_sums[static_cast<std::size_t>(y) * (m_size.width + 1) + x];
-        }
-        std::int64_t sum(int y, int x) const
-        {
-            return m_sums[static_cast<std::size_t>(y) * (m_size.width + 1) + x];
-        }
-
-        cv::Size m_size;
-        std::vector<std::int64_t> m_sums;
-    };
-
     // Casts the votes of one nearest-neighbor field into the vote image.
     class VoteCaster
     {
@@ -138,8 +93,8 @@ namespace
         // With holes, only the patches whose votes reach one of them are cast.
         VoteCaster(
             const NearestNeighborField &nnf, bool source2target, cv::Mat &vote, const MaskedImage &source,
-            bool upscaled, bool best_only, const HoleCounter *holes)
-            : m_nnf(&nnf), m_vote(&vote), m_source(&source), m_holes(holes), m_source_size(nnf.source_size()),
+            bool upscaled, bool best_only, bool holes_only)
+            : m_nnf(&nnf), m_vote(&vote), m_source(&source), m_holes_only(holes_only), m_source_size(nnf.source_size()),
               m_target_size(nnf.target_size()), m_source2target(source2target), m_upscaled(upscaled),
               m_best_only(best_only), m_split(vote.channels() == kSplitChannels),
               m_low(m_split ? low_pass(source) : cv::Mat())
@@ -160,9 +115,9 @@ namespace
             const int last = std::min(patch_size, (rows.end - 1) / scale - y);
             if (first > last)
                 return;
-            if (m_holes && !votes_for_hole(y, m_source2target ? xp : j, patch_size))
+            if (m_holes_only && !votes_for_hole(y, m_source2target ? xp : j, patch_size))
                 return;
-            const cv::Vec3d shift = m_holes ? color_shift(i, j, yp, xp, patch_size) : cv::Vec3d();
+            const cv::Vec3d shift = m_holes_only ? color_shift(i, j, yp, xp, patch_size) : cv::Vec3d();
             for (int di = first; di <= last; ++di)
             {
                 for (int dj = -patch_size; dj <= patch_size; ++dj)
@@ -224,7 +179,7 @@ namespace
         bool votes_for_hole(int y, int x, int patch_size) const
         {
             const std::int64_t scale = m_upscaled ? 2 : 1;
-            return m_holes->any(
+            return m_source->has_hole(
                 scale * (std::int64_t{y} - patch_size), scale * (std::int64_t{x} - patch_size),
                 scale * (std::int64_t{y} + patch_size + 1) - 1, scale * (std::int64_t{x} + patch_size + 1) - 1);
         }
@@ -283,7 +238,7 @@ namespace
         const NearestNeighborField *m_nnf;
         cv::Mat *m_vote;
         const MaskedImage *m_source;
-        const HoleCounter *m_holes;
+        bool m_holes_only;
         cv::Size m_source_size;
         cv::Size m_target_size;
         bool m_source2target;
@@ -315,12 +270,9 @@ void cast_votes(
     const VoteSettings &settings)
 {
     // Votes for known pixels do not count where the maximization step keeps them.
-    std::optional<HoleCounter> holes;
-    if (settings.keep_known)
-        holes.emplace(source);
+    source.compute_hole_sums();
     const VoteCaster caster(
-        nnf, source2target, vote, source, settings.upscaled, settings.best_only,
-        holes.has_value() ? &holes.value() : nullptr);
+        nnf, source2target, vote, source, settings.upscaled, settings.best_only, settings.keep_known);
     const int patch_size = settings.patch_size;
     const auto &kDistance2Similarity = distance2similarity();
     const auto source_size = nnf.source_size();

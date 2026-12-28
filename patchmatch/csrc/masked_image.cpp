@@ -72,16 +72,22 @@ void MaskedImage::compute_hole_sums() const
 
 bool MaskedImage::contains_mask(int y, int x, int patch_size) const
 {
+    // In 64 bits: patch_size may be close to the largest int.
+    const std::int64_t radius = patch_size;
+    return has_hole(y - radius, x - radius, y + radius, x + radius);
+}
+
+bool MaskedImage::has_hole(std::int64_t y0, std::int64_t x0, std::int64_t y1, std::int64_t x1) const
+{
     compute_hole_sums();
     const auto size = this->size();
-    // In 64 bits: patch_size may be close to the largest int.
     const auto clip = [](std::int64_t value, int limit) {
         return static_cast<int>(std::clamp<std::int64_t>(value, 0, limit));
     };
-    const int top = clip(std::int64_t{y} - patch_size, size.height);
-    const int bottom = clip(std::int64_t{y} + patch_size + 1, size.height);
-    const int left = clip(std::int64_t{x} - patch_size, size.width);
-    const int right = clip(std::int64_t{x} + patch_size + 1, size.width);
+    const int top = clip(y0, size.height);
+    const int bottom = clip(y1 + 1, size.height);
+    const int left = clip(x0, size.width);
+    const int right = clip(x1 + 1, size.width);
     const auto sum = [this](int yy, int xx) { return m_hole_sums.at<int>(yy, xx); };
     return sum(bottom, right) - sum(top, right) - sum(bottom, left) + sum(top, left) > 0;
 }
