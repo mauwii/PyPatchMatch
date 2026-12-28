@@ -19,7 +19,7 @@ A change on one side has to be mirrored on the other:
   no export macros.
 
 A new entry point is declared in `pyinterface.h`, implemented in `pyinterface.cpp`
-as a call of the shared `inpaint` helper inside `guarded(...)`, registered in
+as a call of `PM_inpaint_seeded`, or inside `guarded(...)`, registered in
 `load_library()` and called through `_call()`.
 
 Memory ownership: `np_to_pymat` wraps a C-contiguous array without copying it, so
