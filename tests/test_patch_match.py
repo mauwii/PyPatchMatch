@@ -76,7 +76,8 @@ def assert_filled(result: np.ndarray, source: np.ndarray) -> None:
     known[HOLE] = False
     np.testing.assert_array_equal(result[known], source[known])
 
-    # a hole that is not filled stays black, see _initialize_pyramid
+    # the coarsest level starts with these colors, so only the tests of the textures and
+    # patterns notice a fill that stays flat
     ring = np.zeros_like(known)
     ring[AROUND_HOLE] = True
     ring[HOLE] = False
@@ -231,6 +232,20 @@ def test_inpaint_continues_a_repeating_pattern():
 
     error = np.abs(result.astype(int) - image)[mask == 1].mean()
     assert error < 5, error
+
+
+def test_inpaint_little_known_area_is_not_black():
+    """No patch of the default size fits into a strip of 16 pixels.
+
+    Without a source on any level, 17 % of the fill stayed black.
+    """
+    image = gradient(64, 64) + 50
+    mask = np.ones(image.shape[:2], dtype=np.uint8)
+    mask[:, -16:] = 0
+
+    fill = patchmatch.inpaint(image, mask)[mask == 1]
+
+    assert fill.min() > 30, fill.min()
 
 
 @pytest.mark.parametrize("regularity", [False, True], ids=["inpaint", "regularity"])

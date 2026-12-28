@@ -154,6 +154,25 @@ namespace
         }
     }
 
+    // Gives the holes of target the colors around those of source.
+    void fill_smoothly(MaskedImage &target, const MaskedImage &source)
+    {
+        const auto size = source.size();
+        for (int c = 0; c < 3; ++c)
+        {
+            cv::Mat values(size, CV_64F, cv::Scalar(-1));
+            for (int y = 0; y < size.height; ++y)
+                for (int x = 0; x < size.width; ++x)
+                    if (is_known(source, y, x))
+                        values.at<double>(y, x) = source.get_image(y, x)[c];
+            pull_push(values);
+            for (int y = 0; y < size.height; ++y)
+                for (int x = 0; x < size.width; ++x)
+                    if (is_hole(source, y, x))
+                        target.get_mutable_image(y, x)[c] = cv::saturate_cast<unsigned char>(values.at<double>(y, x));
+        }
+    }
+
     // The texture of the next level: the means of the 2x2 blocks.
     cv::Mat halve(const cv::Mat &values, cv::Size size)
     {
@@ -379,6 +398,8 @@ MaskedImage Inpainting::_run_levels(bool verbose)
         if (coarsest)
         {
             target = source.clone();
+            // Not black: where the known area is hardly larger than a patch, no level finds a source, and it stayed.
+            fill_smoothly(target, source);
             target.clear_mask();
         }
         PeelResult peeled;
