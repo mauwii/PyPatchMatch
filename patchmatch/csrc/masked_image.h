@@ -135,7 +135,6 @@ public:
 
     bool contains_mask(int y, int x, int patch_size) const;
     MaskedImage downsample() const;
-    MaskedImage upsample(int new_w, int new_h) const;
     MaskedImage upsample(int new_w, int new_h, const cv::Mat &new_global_mask) const;
     // The caches that the distances and contains_mask compute on first use; a parallel loop needs them computed.
     void compute_features() const;

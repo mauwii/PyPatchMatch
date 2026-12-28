@@ -122,12 +122,11 @@ MaskedImage MaskedImage::downsample() const
     return ret;
 }
 
-MaskedImage MaskedImage::upsample(int new_w, int new_h) const
+MaskedImage MaskedImage::upsample(int new_w, int new_h, const cv::Mat &new_global_mask) const
 {
     const auto size = this->size();
     auto ret = MaskedImage(new_w, new_h);
-    if (m_has_global_mask)
-        ret.init_global_mask_mat();
+    ret.set_global_mask_mat(new_global_mask);
     for (int y = 0; y < new_h; ++y)
     {
         for (int x = 0; x < new_w; ++x)
@@ -135,33 +134,13 @@ MaskedImage MaskedImage::upsample(int new_w, int new_h) const
             // In 64 bits: the products overflow an int from 65,537 pixels on.
             const auto yy = static_cast<int>(std::int64_t{y} * size.height / new_h);
             const auto xx = static_cast<int>(std::int64_t{x} * size.width / new_w);
-
-            if (is_globally_masked(yy, xx))
-            {
-                ret.set_global_mask(y, x, true);
-                ret.set_mask(y, x, true);
-                continue;
-            }
-            if (m_has_global_mask)
-                ret.set_global_mask(y, x, false);
-            if (is_masked(yy, xx))
-            {
-                ret.set_mask(y, x, true);
-                continue;
-            }
-
-            std::copy_n(get_image(yy, xx), 3, ret.get_mutable_image(y, x));
-            ret.set_mask(y, x, false);
+            const bool masked = is_globally_masked(yy, xx) || is_masked(yy, xx);
+            ret.set_mask(y, x, masked);
+            if (!masked)
+                std::copy_n(get_image(yy, xx), 3, ret.get_mutable_image(y, x));
         }
     }
 
-    return ret;
-}
-
-MaskedImage MaskedImage::upsample(int new_w, int new_h, const cv::Mat &new_global_mask) const
-{
-    auto ret = upsample(new_w, new_h);
-    ret.set_global_mask_mat(new_global_mask);
     return ret;
 }
 
